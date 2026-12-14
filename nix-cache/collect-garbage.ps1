@@ -8,6 +8,7 @@ function Invoke-GC {
   $roots = @(Get-Listing 'gcroots/' -IncludeModified)
   if (!$roots.Count) {
     Write-Host 'No GC roots found'
+    Write-StepSummary @('- No GC roots found, skipped cache collection')
     return
   }
   $expiry = [DateTimeOffset]::UtcNow.AddDays(-30)
@@ -69,9 +70,11 @@ function Invoke-GC {
     $null = Invoke-Dav 'DELETE' $item
   }
   Write-Host "Found $($activeRoots.Count) active GC roots and $($visited.Count) reachable paths; deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects"
-  if ($env:GITHUB_STEP_SUMMARY) {
-    Add-Content $env:GITHUB_STEP_SUMMARY "- $($activeRoots.Count) active GC roots`n- $($visited.Count) reachable paths`n- Deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects"
-  }
+  Write-StepSummary @(
+    "- $($activeRoots.Count) active GC roots",
+    "- $($visited.Count) reachable store paths",
+    "- Deleted $($expiredRoots.Count) expired roots and $($unused.Count) cache objects"
+  )
 }
 
 Invoke-WithCacheLock { Invoke-GC }

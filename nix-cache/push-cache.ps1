@@ -60,9 +60,10 @@ function Push-Cache {
     }
     $null = Invoke-Dav 'PUT' 'nix-cache-info' -Body "StoreDir: /nix/store`nWantMassQuery: 1`nPriority: 10`n"
     Write-Host "Pushed $StorePath and created $root"
-    if ($env:GITHUB_STEP_SUMMARY) {
-      Add-Content $env:GITHUB_STEP_SUMMARY "- Pushed ``$StorePath`` to cache`n- Garbage collector root ``$root`` created"
-    }
+    Write-StepSummary @(
+      "- Pushed ``$StorePath`` to cache",
+      "- Garbage collector root ``$root`` created"
+    )
   } finally {
     if (!$mounted) {
       Remove-Item -Recurse -Force $dir

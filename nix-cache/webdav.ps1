@@ -113,6 +113,14 @@ function Get-Credentials {
   throw 'No credentials for the Storage Box in the netrc file'
 }
 
+function Write-StepSummary {
+  param([string[]] $Lines)
+
+  if ($env:GITHUB_STEP_SUMMARY) {
+    Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $Lines -Encoding utf8
+  }
+}
+
 function Invoke-WithCacheLock {
   param([scriptblock] $Action)
 
