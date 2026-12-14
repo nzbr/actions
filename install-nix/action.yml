@@ -48,7 +48,7 @@ runs:
         printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$SECRET_DIR/identity"
         nix run nixpkgs#age -- --decrypt --identity "$SECRET_DIR/identity" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
         sudo install -o "$(id -u)" -g "$(id -g)" -m 600 "$SECRET_DIR/netrc" /etc/nix/storagebox-netrc
-        cat - <<EOF | sudo tee -a /etc/nix/nix.conf
+        cat - <<EOF | sudo tee -a /etc/nix/nix.conf >/dev/null
         extra-substituters = https://u523435-sub5.your-storagebox.de/nix-cache
         extra-trusted-public-keys = $(cat "$ACTION_PATH/../nix-cache/cache-pub-key.pem")
         netrc-file = /etc/nix/storagebox-netrc
