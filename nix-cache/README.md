@@ -6,4 +6,6 @@ The install action configures the cache as a substituter in `/etc/nix/nix.conf`.
 
 Clients must trust the public key in `cache-pub-key.pem`.
 
+Garbage collection expires roots 30 days after they were last written.
+
 Pushes and garbage collection use the `.lock` directory to avoid deleting paths during an upload. If a job is interrupted while holding the lock or the cache cannot be unmounted, check that no cache job or mount is still running and remove the stale directory before retrying. All writers and garbage collectors must use the same lock.

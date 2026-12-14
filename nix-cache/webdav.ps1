@@ -1,9 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$cacheUrl = if ($env:NIX_CACHE_URL) {
-  $env:NIX_CACHE_URL.TrimEnd('/') + '/'
-} else {
-  'https://u523435-sub5.your-storagebox.de/nix-cache/'
-}
+$cacheUrl = 'https://u523435-sub5.your-storagebox.de/nix-cache/'
 $netrcFile = if ($env:NIX_CACHE_NETRC) {
   $env:NIX_CACHE_NETRC
 } else {
@@ -54,7 +50,11 @@ function New-Collection([string] $Path) {
   $null = Invoke-Dav 'MKCOL' $Path -Allowed @(201, 405)
 }
 
-function Get-Listing([string] $Path) {
+function Get-Listing {
+  param(
+    [string] $Path,
+    [switch] $IncludeModified
+  )
   [xml] $response = (Invoke-Dav 'PROPFIND' $Path -Headers @('Depth: 1')).Body
   $prefix = ([uri]$cacheUrl).AbsolutePath
   foreach ($item in $response.SelectNodes('//*[local-name()="response"]/*[local-name()="href"]')) {
@@ -64,7 +64,22 @@ function Get-Listing([string] $Path) {
     }
     $name = $href.Substring($prefix.Length).TrimEnd('/')
     if ($name -and $name -ne $Path.TrimEnd('/')) {
-      $name
+      if ($IncludeModified) {
+        $modified = $item.ParentNode.SelectSingleNode('*[local-name()="propstat"][contains(*[local-name()="status"], " 200 ")]/*[local-name()="prop"]/*[local-name()="getlastmodified"]')
+        $date = [DateTimeOffset]::MinValue
+        if (!$modified -or ![DateTimeOffset]::TryParseExact(
+          $modified.InnerText,
+          'r',
+          [Globalization.CultureInfo]::InvariantCulture,
+          [Globalization.DateTimeStyles]::AssumeUniversal,
+          [ref] $date
+        )) {
+          throw "Missing or invalid modification time for $name"
+        }
+        [PSCustomObject]@{ Path = $name; Modified = $date }
+      } else {
+        $name
+      }
     }
   }
 }

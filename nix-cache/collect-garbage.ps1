@@ -5,23 +5,28 @@ function Invoke-GC {
   if ('gcroots' -notin $items -or 'nar' -notin $items) {
     throw 'Cache is missing gcroots or nar directory'
   }
-  $roots = @(Get-Listing 'gcroots/')
+  $roots = @(Get-Listing 'gcroots/' -IncludeModified)
   if (!$roots.Count) {
-    throw 'Refusing to collect a cache without GC roots'
+    Write-Host 'No GC roots found'
+    return
   }
+  $expiry = [DateTimeOffset]::UtcNow.AddDays(-30)
+  $expiredRoots = @($roots | Where-Object { $_.Modified -lt $expiry })
+  $activeRoots = @($roots | Where-Object { $_.Modified -ge $expiry })
+
   $all = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
   foreach ($item in @($items) + @(Get-Listing 'nar/')) {
     $null = $all.Add($item)
   }
   $queue = [Collections.Generic.Queue[string]]::new()
-  foreach ($root in $roots) {
-    $hashes = @((Invoke-Dav 'GET' $root).Body -split '\s+' | Where-Object { $_ })
+  foreach ($root in $activeRoots) {
+    $hashes = @((Invoke-Dav 'GET' $root.Path).Body -split '\s+' | Where-Object { $_ })
     if (!$hashes.Count) {
-      throw "Empty GC root: $root"
+      throw "Empty GC root: $($root.Path)"
     }
     foreach ($hash in $hashes) {
       if ($hash -cnotmatch '^[0-9a-z]{32}$') {
-        throw "Invalid GC root: $root"
+        throw "Invalid GC root: $($root.Path)"
       }
       $queue.Enqueue($hash)
     }
@@ -57,12 +62,15 @@ function Invoke-GC {
     $_ -cmatch '^([0-9a-z]{32}\.narinfo|nar/[0-9a-z]{32,64}\.nar(?:\.[a-z0-9]+)?)$' -and
       !$reachable.Contains($_)
   })
+  foreach ($root in $expiredRoots) {
+    $null = Invoke-Dav 'DELETE' $root.Path
+  }
   foreach ($item in $unused) {
     $null = Invoke-Dav 'DELETE' $item
   }
-  Write-Host "Found $($roots.Count) GC roots and $($visited.Count) reachable paths; deleted $($unused.Count) objects"
+  Write-Host "Found $($activeRoots.Count) active GC roots and $($visited.Count) reachable paths; deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects"
   if ($env:GITHUB_STEP_SUMMARY) {
-    Add-Content $env:GITHUB_STEP_SUMMARY "- $($roots.Count) GC roots`n- $($visited.Count) reachable paths`n- Deleted $($unused.Count) objects"
+    Add-Content $env:GITHUB_STEP_SUMMARY "- $($activeRoots.Count) active GC roots`n- $($visited.Count) reachable paths`n- Deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects"
   }
 }
 
