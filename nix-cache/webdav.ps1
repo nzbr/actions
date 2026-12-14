@@ -1,25 +1,52 @@
 $ErrorActionPreference = 'Stop'
-$base = if ($env:NIX_CACHE_URL) { $env:NIX_CACHE_URL.TrimEnd('/') + '/' } else { 'https://u523435-sub5.your-storagebox.de/nix-cache/' }
-$netrc = if ($env:NIX_CACHE_NETRC) { $env:NIX_CACHE_NETRC } else { '/etc/nix/storagebox-netrc' }
+$cacheUrl = if ($env:NIX_CACHE_URL) {
+  $env:NIX_CACHE_URL.TrimEnd('/') + '/'
+} else {
+  'https://u523435-sub5.your-storagebox.de/nix-cache/'
+}
+$netrcFile = if ($env:NIX_CACHE_NETRC) {
+  $env:NIX_CACHE_NETRC
+} else {
+  '/etc/nix/storagebox-netrc'
+}
 
 function Invoke-Dav {
-  param([string] $Method, [string] $Path = '', [string] $Body, [string[]] $Headers = @(), [int[]] $Allowed = @(200, 201, 204, 207))
+  param(
+    [string] $Method,
+    [string] $Path = '',
+    [string] $Body,
+    [string[]] $Headers = @(),
+    [int[]] $Allowed = @(200, 201, 204, 207)
+  )
   $file = [IO.Path]::GetTempFileName()
   $inputFile = $null
   try {
-    $arguments = @('--netrc-file', $netrc, '--silent', '--show-error', '--max-time', '120', '--output', $file, '--write-out', '%{http_code}', '--request', $Method)
-    foreach ($header in $Headers) { $arguments += @('--header', $header) }
+    $arguments = @(
+      '--netrc-file', $netrcFile,
+      '--silent', '--show-error',
+      '--max-time', '120',
+      '--output', $file,
+      '--write-out', '%{http_code}',
+      '--request', $Method
+    )
+    foreach ($header in $Headers) {
+      $arguments += @('--header', $header)
+    }
     if ($PSBoundParameters.ContainsKey('Body')) {
       $inputFile = [IO.Path]::GetTempFileName()
       [IO.File]::WriteAllText($inputFile, $Body, [Text.UTF8Encoding]::new($false))
       $arguments += @('--upload-file', $inputFile)
     }
-    $code = & curl @arguments ($base + $Path)
-    if ($LASTEXITCODE -ne 0 -or [int]$code -notin $Allowed) { throw "WebDAV $Method $Path failed (HTTP $code)" }
+    $code = & curl @arguments ($cacheUrl + $Path)
+    if ($LASTEXITCODE -ne 0 -or [int]$code -notin $Allowed) {
+      throw "WebDAV $Method $Path failed (HTTP $code)"
+    }
     return @{ Status = [int]$code; Body = [IO.File]::ReadAllText($file) }
   } finally {
     Remove-Item -Force $file
-    if ($inputFile) { Remove-Item -Force $inputFile }
+    if ($inputFile) {
+      Remove-Item -Force $inputFile
+    }
   }
 }
 
@@ -29,30 +56,49 @@ function New-Collection([string] $Path) {
 
 function Get-Listing([string] $Path) {
   [xml] $response = (Invoke-Dav 'PROPFIND' $Path -Headers @('Depth: 1')).Body
-  $prefix = ([uri]$base).AbsolutePath
+  $prefix = ([uri]$cacheUrl).AbsolutePath
   foreach ($item in $response.SelectNodes('//*[local-name()="response"]/*[local-name()="href"]')) {
-    $href = [uri]::UnescapeDataString(([uri]::new([uri]$base, $item.InnerText)).AbsolutePath)
-    if (!$href.StartsWith($prefix, [StringComparison]::Ordinal)) { throw 'WebDAV response outside cache directory' }
+    $href = [uri]::UnescapeDataString(([uri]::new([uri]$cacheUrl, $item.InnerText)).AbsolutePath)
+    if (!$href.StartsWith($prefix, [StringComparison]::Ordinal)) {
+      throw 'WebDAV response outside cache directory'
+    }
     $name = $href.Substring($prefix.Length).TrimEnd('/')
-    if ($name -and $name -ne $Path.TrimEnd('/')) { $name }
+    if ($name -and $name -ne $Path.TrimEnd('/')) {
+      $name
+    }
   }
 }
 
 function Get-Credentials {
-  $tokens = [regex]::Matches([IO.File]::ReadAllText($netrc), '"(?:\\.|[^"\\])*"|[^\s]+') | ForEach-Object {
+  $tokens = [regex]::Matches([IO.File]::ReadAllText($netrcFile), '"(?:\\.|[^"\\])*"|[^\s]+') | ForEach-Object {
     $value = $_.Value
-    if ($value.StartsWith('"')) { [regex]::Unescape($value.Substring(1, $value.Length - 2)) } else { $value }
+    if ($value.StartsWith('"')) {
+      [regex]::Unescape($value.Substring(1, $value.Length - 2))
+    } else {
+      $value
+    }
   }
-  $hostName = ([uri]$base).Host
-  $current = $null; $login = $null; $password = $null
+  $hostName = ([uri]$cacheUrl).Host
+  $current = $null
+  $login = $null
+  $password = $null
   for ($i = 0; $i -lt $tokens.Count - 1; $i += 2) {
     switch ($tokens[$i]) {
-      'machine' { if ($current -eq $hostName -and $login -and $password) { return @($login, $password) }; $current = $tokens[$i + 1]; $login = $null; $password = $null }
+      'machine' {
+        if ($current -eq $hostName -and $login -and $password) {
+          return @($login, $password)
+        }
+        $current = $tokens[$i + 1]
+        $login = $null
+        $password = $null
+      }
       'login' { $login = $tokens[$i + 1] }
       'password' { $password = $tokens[$i + 1] }
     }
   }
-  if ($current -eq $hostName -and $login -and $password) { return @($login, $password) }
+  if ($current -eq $hostName -and $login -and $password) {
+    return @($login, $password)
+  }
   throw 'No credentials for the Storage Box in the netrc file'
 }
 
@@ -64,13 +110,20 @@ function Invoke-WithCacheLock {
   $locked = $false
   for ($i = 0; $i -lt 120; $i++) {
     $result = Invoke-Dav 'MKCOL' '.lock/' -Allowed @(201, 405)
-    if ($result.Status -eq 201) { $locked = $true; break }
+    if ($result.Status -eq 201) {
+      $locked = $true
+      break
+    }
     Start-Sleep -Seconds 5
   }
-  if (!$locked) { throw 'Cache lock is still held; check for running jobs or a stale .lock directory' }
+  if (!$locked) {
+    throw 'Cache lock is still held; check for running jobs or a stale .lock directory'
+  }
   try {
     & $Action
   } finally {
-    if (!$script:keepLock) { $null = Invoke-Dav 'DELETE' '.lock/' }
+    if (!$script:keepLock) {
+      $null = Invoke-Dav 'DELETE' '.lock/'
+    }
   }
 }

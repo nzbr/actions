@@ -1,8 +1,7 @@
 inputs:
   secret-key:
     description: 'Age identity for the Nix cache'
-    required: false
-    default: ''
+    required: true
 
 runs:
   using: 'composite'
@@ -44,20 +43,18 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        if [ -n "$SECRET_DECRYPTION_KEY" ]; then
-          SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
-          trap 'rm -rf "$SECRET_DIR"' EXIT
-          printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$SECRET_DIR/identity"
-          nix run nixpkgs#age -- --decrypt --identity "$SECRET_DIR/identity" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
-          sudo install -o "$(id -u)" -g "$(id -g)" -m 600 "$SECRET_DIR/netrc" /etc/nix/storagebox-netrc
-          {
-            echo 'extra-substituters = https://u523435-sub5.your-storagebox.de/nix-cache'
-            printf 'extra-trusted-public-keys = %s\n' "$(cat "$ACTION_PATH/../nix-cache/cache-pub-key.pem")"
-            echo 'netrc-file = /etc/nix/storagebox-netrc'
-          } | sudo tee /etc/nix/storagebox-cache.conf > /dev/null
-          if ! sudo grep -Fqx 'include /etc/nix/storagebox-cache.conf' /etc/nix/nix.conf; then
-            echo 'include /etc/nix/storagebox-cache.conf' | sudo tee -a /etc/nix/nix.conf > /dev/null
-          fi
+        SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
+        trap 'rm -rf "$SECRET_DIR"' EXIT
+        printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$SECRET_DIR/identity"
+        nix run nixpkgs#age -- --decrypt --identity "$SECRET_DIR/identity" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
+        sudo install -o "$(id -u)" -g "$(id -g)" -m 600 "$SECRET_DIR/netrc" /etc/nix/storagebox-netrc
+        {
+          echo 'extra-substituters = https://u523435-sub5.your-storagebox.de/nix-cache'
+          printf 'extra-trusted-public-keys = %s\n' "$(cat "$ACTION_PATH/../nix-cache/cache-pub-key.pem")"
+          echo 'netrc-file = /etc/nix/storagebox-netrc'
+        } | sudo tee /etc/nix/storagebox-cache.conf > /dev/null
+        if ! sudo grep -Fqx 'include /etc/nix/storagebox-cache.conf' /etc/nix/nix.conf; then
+          echo 'include /etc/nix/storagebox-cache.conf' | sudo tee -a /etc/nix/nix.conf > /dev/null
         fi
         if [ "$NIX_FOUND" = false ]; then
           printf 'access-tokens = github.com=%s\n' "$GITHUB_TOKEN" | sudo tee -a /etc/nix/nix.conf > /dev/null
