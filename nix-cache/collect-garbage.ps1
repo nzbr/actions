@@ -1,11 +1,11 @@
 . "$PSScriptRoot/webdav.ps1"
 
 function Invoke-GC {
-  $items = @(Get-Listing '')
-  if ('gcroots' -notin $items -or 'nar' -notin $items) {
+  $items = @(Get-Listing '' -IncludeSize)
+  if ('gcroots' -notin $items.Path -or 'nar' -notin $items.Path) {
     throw 'Cache is missing gcroots or nar directory'
   }
-  $roots = @(Get-Listing 'gcroots/' -IncludeModified)
+  $roots = @(Get-Listing 'gcroots/' -IncludeModified -IncludeSize)
   if (!$roots.Count) {
     Write-Host 'No GC roots found'
     Write-StepSummary @('- No GC roots found, skipped cache collection')
@@ -16,8 +16,13 @@ function Invoke-GC {
   $activeRoots = @($roots | Where-Object { $_.Modified -ge $expiry })
 
   $all = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-  foreach ($item in @($items) + @(Get-Listing 'nar/')) {
-    $null = $all.Add($item)
+  $sizes = @{}
+  foreach ($item in @($items) + @(Get-Listing 'nar/' -IncludeSize)) {
+    $null = $all.Add($item.Path)
+    $sizes[$item.Path] = $item.Size
+  }
+  foreach ($root in $expiredRoots) {
+    $sizes[$root.Path] = $root.Size
   }
   $queue = [Collections.Generic.Queue[string]]::new()
   foreach ($root in $activeRoots) {
@@ -63,17 +68,27 @@ function Invoke-GC {
     $_ -cmatch '^([0-9a-z]{32}\.narinfo|nar/[0-9a-z]{32,64}\.nar(?:\.[a-z0-9]+)?)$' -and
       !$reachable.Contains($_)
   })
+  $deletedBytes = [long] 0
+  $expiredRootPaths = @($expiredRoots | ForEach-Object { $_.Path })
+  foreach ($path in $expiredRootPaths + $unused) {
+    $size = [long] 0
+    if (![long]::TryParse($sizes[$path], [ref] $size) -or $size -lt 0) {
+      throw "Missing or invalid size for $path"
+    }
+    $deletedBytes += $size
+  }
   foreach ($root in $expiredRoots) {
     $null = Invoke-Dav 'DELETE' $root.Path
   }
   foreach ($item in $unused) {
     $null = Invoke-Dav 'DELETE' $item
   }
-  Write-Host "Found $($activeRoots.Count) active GC roots and $($visited.Count) reachable paths; deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects"
+  $deletedSize = '{0:F2} MiB ({1} bytes)' -f ($deletedBytes / 1MB), $deletedBytes
+  Write-Host "Found $($activeRoots.Count) active GC roots and $($visited.Count) reachable paths; deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects ($deletedSize)"
   Write-StepSummary @(
     "- $($activeRoots.Count) active GC roots",
     "- $($visited.Count) reachable store paths",
-    "- Deleted $($expiredRoots.Count) expired roots and $($unused.Count) cache objects"
+    "- Deleted $($expiredRoots.Count) expired roots and $($unused.Count) cache objects ($deletedSize)"
   )
 }
 

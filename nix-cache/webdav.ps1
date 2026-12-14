@@ -49,7 +49,8 @@ function New-Collection([string] $Path) {
 function Get-Listing {
   param(
     [string] $Path,
-    [switch] $IncludeModified
+    [switch] $IncludeModified,
+    [switch] $IncludeSize
   )
   [xml] $response = (Invoke-Dav 'PROPFIND' $Path -Headers @('Depth: 1')).Body
   $prefix = ([uri]$cacheUrl).AbsolutePath
@@ -60,19 +61,27 @@ function Get-Listing {
     }
     $name = $href.Substring($prefix.Length).TrimEnd('/')
     if ($name -and $name -ne $Path.TrimEnd('/')) {
-      if ($IncludeModified) {
-        $modified = $item.ParentNode.SelectSingleNode('*[local-name()="propstat"][contains(*[local-name()="status"], " 200 ")]/*[local-name()="prop"]/*[local-name()="getlastmodified"]')
-        $date = [DateTimeOffset]::MinValue
-        if (!$modified -or ![DateTimeOffset]::TryParseExact(
-          $modified.InnerText,
-          'r',
-          [Globalization.CultureInfo]::InvariantCulture,
-          [Globalization.DateTimeStyles]::AssumeUniversal,
-          [ref] $date
-        )) {
-          throw "Missing or invalid modification time for $name"
+      if ($IncludeModified -or $IncludeSize) {
+        $properties = @{ Path = $name }
+        if ($IncludeModified) {
+          $modified = $item.ParentNode.SelectSingleNode('*[local-name()="propstat"][contains(*[local-name()="status"], " 200 ")]/*[local-name()="prop"]/*[local-name()="getlastmodified"]')
+          $date = [DateTimeOffset]::MinValue
+          if (!$modified -or ![DateTimeOffset]::TryParseExact(
+            $modified.InnerText,
+            'r',
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeUniversal,
+            [ref] $date
+          )) {
+            throw "Missing or invalid modification time for $name"
+          }
+          $properties.Modified = $date
         }
-        [PSCustomObject]@{ Path = $name; Modified = $date }
+        if ($IncludeSize) {
+          $size = $item.ParentNode.SelectSingleNode('*[local-name()="propstat"][contains(*[local-name()="status"], " 200 ")]/*[local-name()="prop"]/*[local-name()="getcontentlength"]')
+          $properties.Size = if ($size) { $size.InnerText } else { $null }
+        }
+        [PSCustomObject] $properties
       } else {
         $name
       }
