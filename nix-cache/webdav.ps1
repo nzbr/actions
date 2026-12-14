@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$cacheUrl = 'https://u523435-sub5.your-storagebox.de/nix-cache/'
+$cacheUrl = 'https://u523435-sub5.your-storagebox.de/'
 $netrcFile = '/etc/nix/storagebox-netrc'
 
 function Invoke-Dav {
