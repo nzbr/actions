@@ -1,6 +1,6 @@
 # Nix cache
 
-The cache is stored at `https://u523435-sub5.your-storagebox.de/nix-cache`. To use it, encrypt the netrc and signing key with the same passphrase using `age -p`. Store them as `nix-cache/netrc.age` and `nix-cache/cache-priv-key.pem.age`, and set the passphrase as the `SECRET_DECRYPTION_KEY` GitHub secret.
+The cache is stored at `https://u523435-sub5.your-storagebox.de/nix-cache`. To use it, encrypt the netrc and signing key to `nix-cache/age-recipient.pub` using `age -R`. Store them as `nix-cache/netrc.age` and `nix-cache/cache-priv-key.pem.age`, and set the base64-encoded age identity as the `SECRET_DECRYPTION_KEY` GitHub secret.
 
 The install action configures the cache as a substituter when you pass `secret-key`. The cache setup action also decrypts the signing key, and the push action mounts the cache with davfs2 so that Nix can copy the signed closure directly to it. The action creates a garbage collector root before copying the closure and unmounts the cache after the upload.
 

@@ -1,6 +1,6 @@
 inputs:
   secret-key:
-    description: 'Passphrase for the Nix cache secrets'
+    description: 'Base64-encoded age identity for the Nix cache'
     required: false
     default: ''
 
@@ -64,7 +64,10 @@ runs:
       run: |
         set -euo pipefail
         SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
-        nix shell nixpkgs#age nixpkgs#expect --command expect "$ACTION_PATH/../nix-cache/decrypt.exp" "$ACTION_PATH/../nix-cache/netrc.age" "$SECRET_DIR/netrc"
+        KEYFILE=$(mktemp "${RUNNER_TEMP}/nix-cache-key.XXXXXXXX")
+        trap 'rm -f "$KEYFILE"' EXIT
+        printf '%s' "$SECRET_DECRYPTION_KEY" | base64 -d > "$KEYFILE"
+        nix run nixpkgs#age -- --decrypt --identity "$KEYFILE" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
         chmod 600 "$SECRET_DIR/netrc"
         {
           echo "NIX_CACHE_NETRC=$SECRET_DIR/netrc"

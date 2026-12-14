@@ -1,6 +1,6 @@
 inputs:
   secret-key:
-    description: 'Passphrase for the Nix cache secrets'
+    description: 'Base64-encoded age identity for the Nix cache'
     required: true
 
 runs:
@@ -19,6 +19,9 @@ runs:
       run: |
         set -euo pipefail
         SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
-        nix shell nixpkgs#age nixpkgs#expect --command expect "$ACTION_PATH/../decrypt.exp" "$ACTION_PATH/../cache-priv-key.pem.age" "$SECRET_DIR/cache-priv-key.pem"
+        KEYFILE=$(mktemp "${RUNNER_TEMP}/nix-cache-key.XXXXXXXX")
+        trap 'rm -f "$KEYFILE"' EXIT
+        printf '%s' "$SECRET_DECRYPTION_KEY" | base64 -d > "$KEYFILE"
+        nix run nixpkgs#age -- --decrypt --identity "$KEYFILE" --output "$SECRET_DIR/cache-priv-key.pem" "$ACTION_PATH/../cache-priv-key.pem.age"
         chmod 600 "$SECRET_DIR/cache-priv-key.pem"
         echo "NIX_CACHE_SIGNING_KEY=$SECRET_DIR/cache-priv-key.pem" >> "$GITHUB_ENV"
