@@ -25,14 +25,6 @@ runs:
       run: |
         curl -sSf -L https://install.lix.systems/lix | sudo sh -s -- install --no-confirm
 
-    - name: Configure nix 🔧
-      if: steps.check-nix.outputs.nix-found == 'false'
-      shell: bash
-      run: |
-        cat <<EOF | sudo tee -a /etc/nix/nix.conf > /dev/null
-        access-tokens = github.com=${{ github.token }}
-        EOF
-
     - name: Configure shell 🔧
       if: steps.check-nix.outputs.nix-found == 'false'
       shell: bash
@@ -42,6 +34,34 @@ runs:
         echo "NIX_SSL_CERT_FILE=${NIX_SSL_CERT_FILE}" | tee -a $GITHUB_ENV
         echo "XDG_DATA_DIRS=${XDG_DATA_DIRS}" | tee -a $GITHUB_ENV
         echo "PATH=${PATH}" | tee -a $GITHUB_ENV
+
+    - name: Configure nix 🔧
+      env:
+        SECRET_DECRYPTION_KEY: ${{ inputs.secret-key }}
+        ACTION_PATH: ${{ github.action_path }}
+        NIX_FOUND: ${{ steps.check-nix.outputs.nix-found }}
+        GITHUB_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ -n "$SECRET_DECRYPTION_KEY" ]; then
+          SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
+          trap 'rm -rf "$SECRET_DIR"' EXIT
+          printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$SECRET_DIR/identity"
+          nix run nixpkgs#age -- --decrypt --identity "$SECRET_DIR/identity" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
+          sudo install -o "$(id -u)" -g "$(id -g)" -m 600 "$SECRET_DIR/netrc" /etc/nix/storagebox-netrc
+          {
+            echo 'extra-substituters = https://u523435-sub5.your-storagebox.de/nix-cache'
+            printf 'extra-trusted-public-keys = %s\n' "$(cat "$ACTION_PATH/../nix-cache/cache-pub-key.pem")"
+            echo 'netrc-file = /etc/nix/storagebox-netrc'
+          } | sudo tee /etc/nix/storagebox-cache.conf > /dev/null
+          if ! sudo grep -Fqx 'include /etc/nix/storagebox-cache.conf' /etc/nix/nix.conf; then
+            echo 'include /etc/nix/storagebox-cache.conf' | sudo tee -a /etc/nix/nix.conf > /dev/null
+          fi
+        fi
+        if [ "$NIX_FOUND" = false ]; then
+          printf 'access-tokens = github.com=%s\n' "$GITHUB_TOKEN" | sudo tee -a /etc/nix/nix.conf > /dev/null
+        fi
 
     - name: Print nix version
       if: steps.check-nix.outputs.nix-found == 'false'
@@ -54,27 +74,3 @@ runs:
       shell: bash
       run: |
         grep -v access-tokens /etc/nix/nix.conf # Hide github token
-
-    - name: Configure Nix cache 🔧
-      if: ${{ inputs.secret-key != '' && env.NIX_CACHE_NETRC == '' }}
-      env:
-        SECRET_DECRYPTION_KEY: ${{ inputs.secret-key }}
-        ACTION_PATH: ${{ github.action_path }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
-        KEYFILE=$(mktemp "${RUNNER_TEMP}/nix-cache-key.XXXXXXXX")
-        trap 'rm -f "$KEYFILE"' EXIT
-        printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$KEYFILE"
-        nix run nixpkgs#age -- --decrypt --identity "$KEYFILE" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
-        chmod 600 "$SECRET_DIR/netrc"
-        {
-          echo "NIX_CACHE_NETRC=$SECRET_DIR/netrc"
-          echo 'NIX_CONFIG<<NIX_CACHE_CONFIG_EOF'
-          printf '%s\n' "${NIX_CONFIG:-}"
-          echo 'extra-substituters = https://u523435-sub5.your-storagebox.de/nix-cache'
-          printf 'extra-trusted-public-keys = %s\n' "$(cat "$ACTION_PATH/../nix-cache/cache-pub-key.pem")"
-          echo "netrc-file = $SECRET_DIR/netrc"
-          echo 'NIX_CACHE_CONFIG_EOF'
-        } >> "$GITHUB_ENV"
