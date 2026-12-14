@@ -4,7 +4,7 @@ on:
   workflow_call:
     secrets:
       SECRET_DECRYPTION_KEY:
-        required: false
+        required: true
 
 jobs:
   prepare:
@@ -20,6 +20,8 @@ jobs:
 
       - name: Install nix ❄️
         uses: nzbr/actions/install-nix@main
+        with:
+          secret-key: ${{ secrets.SECRET_DECRYPTION_KEY }}
 
       - name: Find checks 🔎
         id: checks
@@ -44,6 +46,6 @@ jobs:
         uses: nzbr/actions/nix-build@main
         with:
           expression: --impure --expr "with builtins; (getFlake (toString ./.)).checks.\${currentSystem}.${{ matrix.check }}"
-          cache: ${{ secrets.SECRET_DECRYPTION_KEY != ''}}
+          cache: true
           cache-tag: check-${{ matrix.check }}
           secret-key: ${{ secrets.SECRET_DECRYPTION_KEY }}

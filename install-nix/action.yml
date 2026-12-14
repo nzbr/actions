@@ -1,3 +1,8 @@
+inputs:
+  secret-key:
+    description: 'Age identity for the Nix cache'
+    required: true
+
 runs:
   using: 'composite'
   steps:
@@ -19,16 +24,6 @@ runs:
       run: |
         curl -sSf -L https://install.lix.systems/lix | sudo sh -s -- install --no-confirm
 
-    - name: Configure nix 🔧
-      if: steps.check-nix.outputs.nix-found == 'false'
-      shell: bash
-      run: |
-        cat <<EOF | sudo tee -a /etc/nix/nix.conf > /dev/null
-        extra-substituters = https://nzbr-nix-cache.s3.eu-central-1.wasabisys.com
-        extra-trusted-public-keys = nzbr-nix-cache.s3.eu-central-1.wasabisys.com:3BzCCe4Frvvwamd5wibtMAcEKwbVs4y2xKUR2vQ8gIo=
-        access-tokens = github.com=${{ github.token }}
-        EOF
-
     - name: Configure shell 🔧
       if: steps.check-nix.outputs.nix-found == 'false'
       shell: bash
@@ -38,6 +33,27 @@ runs:
         echo "NIX_SSL_CERT_FILE=${NIX_SSL_CERT_FILE}" | tee -a $GITHUB_ENV
         echo "XDG_DATA_DIRS=${XDG_DATA_DIRS}" | tee -a $GITHUB_ENV
         echo "PATH=${PATH}" | tee -a $GITHUB_ENV
+
+    - name: Configure nix 🔧
+      env:
+        SECRET_DECRYPTION_KEY: ${{ inputs.secret-key }}
+        ACTION_PATH: ${{ github.action_path }}
+        NIX_FOUND: ${{ steps.check-nix.outputs.nix-found }}
+        GITHUB_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
+        trap 'rm -rf "$SECRET_DIR"' EXIT
+        printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$SECRET_DIR/identity"
+        nix run nixpkgs#age -- --decrypt --identity "$SECRET_DIR/identity" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
+        sudo install -o "$(id -u)" -g "$(id -g)" -m 600 "$SECRET_DIR/netrc" /etc/nix/storagebox-netrc
+        cat - <<EOF | sudo tee -a /etc/nix/nix.conf >/dev/null
+        extra-substituters = https://u523435-sub5.your-storagebox.de/nix-cache
+        extra-trusted-public-keys = $(cat "$ACTION_PATH/../nix-cache/cache-pub-key.pem")
+        netrc-file = /etc/nix/storagebox-netrc
+        access-tokens = github.com=$GITHUB_TOKEN
+        EOF
 
     - name: Print nix version
       if: steps.check-nix.outputs.nix-found == 'false'

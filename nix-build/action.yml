@@ -18,18 +18,32 @@ runs:
   steps:
     - name: Install Nix ❄️
       uses: nzbr/actions/install-nix@main
+      with:
+        secret-key: ${{ inputs.secret-key }}
+
+    - name: Setup cache ⚙️
+      if: ${{ inputs.cache == 'true' }}
+      uses: nzbr/actions/nix-cache/setup@main
+      with:
+        secret-key: ${{ inputs.secret-key }}
 
     - name: Build ${{ inputs.expression }} 🛠️
       id: build
       shell: bash
       run: |
+        set -euo pipefail
         JSON=$(mktemp)
-        (nix build -L ${{ inputs.expression }} --json >$JSON) |& sed -uE 's/^(trace: +)?warning:(\s+|$)/::warning::/;s/^(trace: +)?error:(\s+|$)/::error::/;s/^trace:(\s+|$)/::notice::trace: /'
-        DRV=$(jq -r .[0].outputs.out <$JSON)
-        echo "derivation=$DRV" >> $GITHUB_OUTPUT
-        echo "- Built \`$DRV\`" >> $GITHUB_STEP_SUMMARY
-        echo "    - $(nix derivation show -r $DRV | jq 'keys[]' | wc -l) derivations in closure" >> $GITHUB_STEP_SUMMARY
-        echo "    - $(nix path-info --closure-size --json $DRV | jq -r '.[0].closureSize' | xargs numfmt --to=iec-i --suffix=B --format='%.3f') total size" >> $GITHUB_STEP_SUMMARY
+        trap 'rm -f "$JSON"' EXIT
+        nix build -L ${{ inputs.expression }} --json > "$JSON" 2> >(sed -uE 's/^(trace: +)?warning:(\s+|$)/::warning::/;s/^(trace: +)?error:(\s+|$)/::error::/;s/^trace:(\s+|$)/::notice::trace: /')
+        DRV=$(jq -er '.[0].outputs.out' < "$JSON")
+        CLOSURE_PATHS=$(nix path-info --recursive "$DRV" | wc -l)
+        CLOSURE_SIZE=$(nix path-info --closure-size "$DRV" | awk '{print $NF}' | numfmt --to=iec-i --suffix=B --format='%.3f')
+        echo "derivation=$DRV" >> "$GITHUB_OUTPUT"
+        {
+          echo "- Built \`$DRV\`"
+          echo "    - $CLOSURE_PATHS store paths in closure"
+          echo "    - $CLOSURE_SIZE total closure size"
+        } >> "$GITHUB_STEP_SUMMARY"
 
     - name: Cache result 🚚
       if: ${{ inputs.cache == 'true' }}

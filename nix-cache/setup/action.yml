@@ -1,6 +1,6 @@
 inputs:
   secret-key:
-    description: 'Secret decryption key'
+    description: 'Age identity for the Nix cache'
     required: true
 
 runs:
@@ -8,18 +8,20 @@ runs:
   steps:
     - name: Install Nix ❄️
       uses: nzbr/actions/install-nix@main
+      with:
+        secret-key: ${{ inputs.secret-key }}
 
     - name: Decrypt secrets 🔓
       env:
         SECRET_DECRYPTION_KEY: '${{ inputs.secret-key }}'
+        ACTION_PATH: '${{ github.action_path }}'
       shell: bash
       run: |
-        KEYFILE=$(mktemp)
-        echo "$SECRET_DECRYPTION_KEY" | base64 -d > "$KEYFILE"
-        nix run nixpkgs#rage -- -d -i "$KEYFILE" -o "${{ github.action_path }}/../cache-priv-key.pem" "${{ github.action_path }}/../cache-priv-key.pem.age"
-        mkdir -p $HOME/.aws
-        nix run nixpkgs#rage -- -d -i "$KEYFILE" -o "${HOME}/.aws/credentials" "${{ github.action_path }}/../s3-credentials.age"
-
-    - name: Install S3 Module 🪣
-      shell: pwsh
-      run: Install-Module -Name AWSPowerShell -Force -SkipPublisherCheck -RequiredVersion 4.1.475
+        set -euo pipefail
+        SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
+        KEYFILE=$(mktemp "${RUNNER_TEMP}/nix-cache-key.XXXXXXXX")
+        trap 'rm -f "$KEYFILE"' EXIT
+        printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$KEYFILE"
+        nix run nixpkgs#age -- --decrypt --identity "$KEYFILE" --output "$SECRET_DIR/cache-priv-key.pem" "$ACTION_PATH/../cache-priv-key.pem.age"
+        chmod 600 "$SECRET_DIR/cache-priv-key.pem"
+        echo "NIX_CACHE_SIGNING_KEY=$SECRET_DIR/cache-priv-key.pem" >> "$GITHUB_ENV"
