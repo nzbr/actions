@@ -38,11 +38,11 @@ runs:
       env:
         SECRET_DECRYPTION_KEY: ${{ inputs.secret-key }}
         ACTION_PATH: ${{ github.action_path }}
-        NIX_FOUND: ${{ steps.check-nix.outputs.nix-found }}
         GITHUB_TOKEN: ${{ github.token }}
       shell: bash
       run: |
         set -euo pipefail
+        printf 'access-tokens = github.com=%s\n' "$GITHUB_TOKEN" | sudo tee -a /etc/nix/nix.conf > /dev/null
         SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
         trap 'rm -rf "$SECRET_DIR"' EXIT
         printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$SECRET_DIR/identity"
@@ -52,7 +52,6 @@ runs:
         extra-substituters = https://u523435-sub5.your-storagebox.de
         extra-trusted-public-keys = $(cat "$ACTION_PATH/../nix-cache/cache-pub-key.pem")
         netrc-file = /etc/nix/storagebox-netrc
-        access-tokens = github.com=$GITHUB_TOKEN
         EOF
 
     - name: Print nix version
