@@ -1,6 +1,6 @@
 inputs:
   secret-key:
-    description: 'Base64-encoded age identity for the Nix cache'
+    description: 'Age identity for the Nix cache'
     required: true
 
 runs:
@@ -21,7 +21,7 @@ runs:
         SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
         KEYFILE=$(mktemp "${RUNNER_TEMP}/nix-cache-key.XXXXXXXX")
         trap 'rm -f "$KEYFILE"' EXIT
-        printf '%s' "$SECRET_DECRYPTION_KEY" | base64 -d > "$KEYFILE"
+        printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$KEYFILE"
         nix run nixpkgs#age -- --decrypt --identity "$KEYFILE" --output "$SECRET_DIR/cache-priv-key.pem" "$ACTION_PATH/../cache-priv-key.pem.age"
         chmod 600 "$SECRET_DIR/cache-priv-key.pem"
         echo "NIX_CACHE_SIGNING_KEY=$SECRET_DIR/cache-priv-key.pem" >> "$GITHUB_ENV"

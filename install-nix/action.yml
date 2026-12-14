@@ -1,6 +1,6 @@
 inputs:
   secret-key:
-    description: 'Base64-encoded age identity for the Nix cache'
+    description: 'Age identity for the Nix cache'
     required: false
     default: ''
 
@@ -66,7 +66,7 @@ runs:
         SECRET_DIR=$(mktemp -d "${RUNNER_TEMP}/nix-cache.XXXXXXXX")
         KEYFILE=$(mktemp "${RUNNER_TEMP}/nix-cache-key.XXXXXXXX")
         trap 'rm -f "$KEYFILE"' EXIT
-        printf '%s' "$SECRET_DECRYPTION_KEY" | base64 -d > "$KEYFILE"
+        printf '%s\n' "$SECRET_DECRYPTION_KEY" > "$KEYFILE"
         nix run nixpkgs#age -- --decrypt --identity "$KEYFILE" --output "$SECRET_DIR/netrc" "$ACTION_PATH/../nix-cache/netrc.age"
         chmod 600 "$SECRET_DIR/netrc"
         {
