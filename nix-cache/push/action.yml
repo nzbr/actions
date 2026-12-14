@@ -17,24 +17,25 @@ runs:
       with:
         secret-key: ${{ inputs.secret-key }}
 
-    - name: Sign derivations ✒️
+    - name: Install davfs2
       shell: bash
-      run: nix store sign --key-file "${{ github.action_path }}/../cache-priv-key.pem" --recursive "${{ inputs.derivation }}"
-
-    - name: Ensure correct nix-cache-info
-      shell: pwsh
       run: |
-        & "${{ github.action_path }}/../s3-setup-cache.ps1"
+        if ! command -v mount.davfs >/dev/null; then
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y davfs2
+        fi
 
-    - name: Create GC Root ♻️
+    - name: Sign derivations ✒️
       env:
-        GCROOT_SUFFIX: -${{ inputs.cache-tag }}
-      shell: pwsh
-      run: |
-        & "${{ github.action_path }}/../s3-create-gcroot.ps1" "$(nix path-info "${{ inputs.derivation }}" | head -n1)"
+        DERIVATION: ${{ inputs.derivation }}
+      shell: bash
+      run: nix store sign --key-file "$NIX_CACHE_SIGNING_KEY" --recursive "$DERIVATION"
 
     - name: Copy to cache 🚚
-      shell: bash
+      env:
+        DERIVATION: ${{ inputs.derivation }}
+        CACHE_TAG: ${{ inputs.cache-tag }}
+        ACTION_PATH: ${{ github.action_path }}
+      shell: pwsh
       run: |
-        nix copy --to "s3://nzbr-nix-cache?region=eu-central-1&endpoint=s3.eu-central-1.wasabisys.com&profile=nix-cache" "${{ inputs.derivation }}"
-        echo "- Pushed ${{ inputs.derivation }} to cache"
+        & "$env:ACTION_PATH/../push-cache.ps1" $env:DERIVATION $env:CACHE_TAG

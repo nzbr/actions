@@ -20,6 +20,8 @@ jobs:
 
       - name: Install nix ❄️
         uses: nzbr/actions/install-nix@main
+        with:
+          secret-key: ${{ secrets.SECRET_DECRYPTION_KEY }}
 
       - name: Find checks 🔎
         id: checks
