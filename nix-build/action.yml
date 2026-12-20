@@ -34,7 +34,7 @@ runs:
         set -euo pipefail
         JSON=$(mktemp)
         trap 'rm -f "$JSON"' EXIT
-        nix build -L ${{ inputs.expression }} --json > "$JSON" 2> >(sed -uE 's/^(trace: +)?warning:(\s+|$)/::warning::/;s/^(trace: +)?error:(\s+|$)/::error::/;s/^trace:(\s+|$)/::notice::trace: /')
+        nix build -L ${{ inputs.expression }} --json > "$JSON" 2> >(sed -uE 's/^(trace: +)?warning:(\s+|$)/::warning::/;s/^(trace: +)?error:(\s+|$)/::error::/;s/^trace:(\s+|$)/::notice::trace: /' >&2)
         DRV=$(jq -er '.[0].outputs.out' < "$JSON")
         CLOSURE_PATHS=$(nix path-info --recursive "$DRV" | wc -l)
         CLOSURE_SIZE=$(nix path-info --closure-size "$DRV" | awk '{print $NF}' | numfmt --to=iec-i --suffix=B --format='%.3f')
