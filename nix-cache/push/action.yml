@@ -17,14 +17,6 @@ runs:
       with:
         secret-key: ${{ inputs.secret-key }}
 
-    - name: Install davfs2
-      shell: bash
-      run: |
-        if ! command -v mount.davfs >/dev/null; then
-          sudo apt-get update
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y davfs2
-        fi
-
     - name: Sign derivations ✒️
       env:
         DERIVATION: ${{ inputs.derivation }}

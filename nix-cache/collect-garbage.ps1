@@ -39,21 +39,28 @@ function Invoke-GC {
   }
   $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
   $reachable = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $missing = 0
   while ($queue.Count) {
     $hash = $queue.Dequeue()
     if (!$visited.Add($hash)) {
       continue
     }
     $name = "$hash.narinfo"
-    $fields = @{}
-    foreach ($line in ((Invoke-Dav 'GET' $name).Body -split "`n")) {
-      if ($line -match '^([^:]+):\s*(.*)$') {
-        $fields[$Matches[1]] = $Matches[2].TrimEnd("`r")
-      }
+    # A missing entry in a successful listing is a cache miss, not a
+    # reason to pin its descendants. A failed GET of a listed entry is fatal.
+    if (!$all.Contains($name)) {
+      $missing++
+      continue
     }
-    $nar = $fields['URL']
-    if ($nar -cnotmatch '^nar/[0-9a-z]{32,64}\.nar(?:\.[a-z0-9]+)?$' -or !$all.Contains($name) -or !$all.Contains($nar)) {
-      throw "Missing or invalid cache object for $name"
+    $fields = Read-NarInfo (Invoke-Dav 'GET' $name -Allowed @(200)).Body $hash
+    $nar = $fields.URL
+    $narSize = [long]0
+    if ($all.Contains($nar) -and (![long]::TryParse($sizes[$nar], [ref]$narSize) -or $narSize -lt 0)) {
+      throw "Missing or invalid size for $nar"
+    }
+    if ($narSize -ne [long]$fields.FileSize) {
+      $missing++
+      continue
     }
     $null = $reachable.Add($name)
     $null = $reachable.Add($nar)
@@ -84,10 +91,10 @@ function Invoke-GC {
     $null = Invoke-Dav 'DELETE' $item
   }
   $deletedSize = '{0:F2} MiB ({1} bytes)' -f ($deletedBytes / 1MB), $deletedBytes
-  Write-Host "Found $($activeRoots.Count) active GC roots and $($visited.Count) reachable paths; deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects ($deletedSize)"
+  Write-Host "Found $($activeRoots.Count) active GC roots and $($visited.Count) visited paths ($missing cache misses); deleted $($expiredRoots.Count) expired roots and $($unused.Count) objects ($deletedSize)"
   Write-StepSummary @(
     "- $($activeRoots.Count) active GC roots",
-    "- $($visited.Count) reachable store paths",
+    "- $($visited.Count) visited store paths ($missing cache misses)",
     "- Deleted $($expiredRoots.Count) expired roots and $($unused.Count) cache objects ($deletedSize)"
   )
 }
